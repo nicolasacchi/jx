@@ -216,9 +216,9 @@ func formatValue(v any) string {
 }
 
 func truncate60(v any) string {
-	s := formatValue(v)
+	s := []rune(strings.Join(strings.Fields(formatValue(v)), " ")) // one line
 	if len(s) > 60 {
-		return s[:57] + "..."
+		return string(s[:57]) + "..."
 	}
-	return s
+	return string(s)
 }

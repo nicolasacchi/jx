@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"strconv"
 	"strings"
 
 	"github.com/nicolasacchi/jx/internal/adf"
@@ -73,7 +72,7 @@ func init() {
 	issuesCreateCmd.Flags().StringVar(&issuesParent, "parent", "", "Parent issue key (for subtasks)")
 	issuesCreateCmd.Flags().StringVar(&issuesLabels, "labels", "", "Labels (comma-separated)")
 	issuesCreateCmd.Flags().StringVar(&issuesPriority, "priority", "", "Priority (e.g., High, Medium, Low)")
-	issuesCreateCmd.Flags().StringVar(&issuesAssignee, "assignee", "", "Assignee account ID or display name")
+	issuesCreateCmd.Flags().StringVar(&issuesAssignee, "assignee", "", "Assignee: account ID, exact display name or email, or 'me'")
 	issuesCreateCmd.MarkFlagRequired("project")
 	issuesCreateCmd.MarkFlagRequired("summary")
 
@@ -137,18 +136,7 @@ Examples:
 			jqlStr = "ORDER BY updated DESC"
 		}
 
-		params := url.Values{
-			"jql":        {jqlStr},
-			"maxResults": {strconv.Itoa(limitFlag)},
-			"fields":     {defaultSearchFields},
-		}
-
-		data, err := c.Get(context.Background(), "rest/api/3/search/jql", params)
-		if err != nil {
-			return err
-		}
-
-		return printData("issues.list", flattenIssues(data))
+		return printIssues(cmd.Context(), c, "issues.list", searchPath, url.Values{"jql": {jqlStr}})
 	},
 }
 
@@ -193,7 +181,11 @@ var issuesCreateCmd = &cobra.Command{
 Examples:
   jx issues create --project PROJ --type Story --summary "Fix login bug"
   jx issues create --project PROJ --type Sub-task --parent PROJ-127 --summary "Phase 1"
-  jx issues create --project PROJ --type Story --summary "Cache fix" --description-file desc.md`,
+  jx issues create --project PROJ --type Story --summary "Cache fix" --description-file desc.md
+  jx issues create --project PROJ --summary "Slow page" --assignee "Ada Example"
+
+--assignee takes an account ID, 'me', or the exact display name or email of a user
+who can be assigned in the project. An unknown or ambiguous name creates nothing.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient(cmd)
 		if err != nil {
@@ -222,6 +214,16 @@ Examples:
 				return err
 			}
 			fields["description"] = desc
+		}
+
+		// Last, so that every other mistake is found before the lookup. Nothing is
+		// created when the assignee is unknown.
+		if issuesAssignee != "" {
+			accountID, err := resolveAssignee(cmd.Context(), c, issuesProject, issuesAssignee)
+			if err != nil {
+				return err
+			}
+			fields["assignee"] = map[string]any{"accountId": accountID}
 		}
 
 		body := map[string]any{"fields": fields}
@@ -395,52 +397,41 @@ Examples:
 			return err
 		}
 
-		params := url.Values{"maxResults": {strconv.Itoa(limitFlag)}}
-		data, err := c.Get(context.Background(), "rest/api/3/issue/"+args[0]+"/changelog", params)
+		entries, err := fetchList(cmd.Context(), c, pagedList{path: "rest/api/3/issue/" + args[0] + "/changelog", key: "values"}, limitFlag)
 		if err != nil {
 			return err
 		}
-
-		var resp struct {
-			Values []json.RawMessage `json:"values"`
-			Total  int               `json:"total"`
+		entries.note("changelog entries")
+		var flattened []map[string]any
+		for _, raw := range entries.items {
+			var entry struct {
+				ID      string                       `json:"id"`
+				Author  struct{ DisplayName string } `json:"author"`
+				Created string                       `json:"created"`
+				Items   []struct {
+					Field      string `json:"field"`
+					FromString string `json:"fromString"`
+					ToString   string `json:"toString"`
+				} `json:"items"`
+			}
+			if decodeLoose(raw, &entry) != nil {
+				continue
+			}
+			for _, item := range entry.Items {
+				flattened = append(flattened, map[string]any{
+					"id":      entry.ID,
+					"author":  entry.Author.DisplayName,
+					"created": entry.Created,
+					"field":   item.Field,
+					"from":    item.FromString,
+					"to":      item.ToString,
+				})
+			}
 		}
-		if json.Unmarshal(data, &resp) == nil && resp.Values != nil {
-			if resp.Total > 0 {
-				fmt.Fprintf(os.Stderr, "changelog: %d total entries\n", resp.Total)
-			}
-			var flattened []map[string]any
-			for _, raw := range resp.Values {
-				var entry struct {
-					ID      string `json:"id"`
-					Author  struct{ DisplayName string } `json:"author"`
-					Created string `json:"created"`
-					Items   []struct {
-						Field      string `json:"field"`
-						FromString string `json:"fromString"`
-						ToString   string `json:"toString"`
-					} `json:"items"`
-				}
-				if json.Unmarshal(raw, &entry) != nil {
-					continue
-				}
-				for _, item := range entry.Items {
-					flattened = append(flattened, map[string]any{
-						"id":      entry.ID,
-						"author":  entry.Author.DisplayName,
-						"created": entry.Created,
-						"field":   item.Field,
-						"from":    item.FromString,
-						"to":      item.ToString,
-					})
-				}
-			}
-			if flattened == nil {
-				flattened = []map[string]any{}
-			}
-			out, _ := json.Marshal(flattened)
-			return printData("", out)
+		if flattened == nil {
+			flattened = []map[string]any{}
 		}
-		return printData("", data)
+		out, _ := json.Marshal(flattened)
+		return printData("", out)
 	},
 }

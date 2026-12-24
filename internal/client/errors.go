@@ -29,10 +29,10 @@ func (e *APIError) Error() string {
 
 // ExitCode returns the appropriate process exit code.
 func (e *APIError) ExitCode() int {
-	switch {
-	case e.StatusCode == 401 || e.StatusCode == 403:
+	switch e.StatusCode {
+	case 401, 403:
 		return 3 // auth error
-	case e.StatusCode == 404:
+	case 404:
 		return 4 // not found
 	default:
 		return 1 // general API error

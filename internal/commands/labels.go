@@ -1,8 +1,8 @@
 package commands
 
 import (
-	"context"
 	"encoding/json"
+	"fmt"
 
 	"github.com/spf13/cobra"
 )
@@ -25,26 +25,21 @@ var labelsListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		data, err := c.Get(context.Background(), "rest/api/3/label", nil)
+		// Without --limit, all of them: the command promises every label.
+		labels, err := fetchList(cmd.Context(), c, pagedList{path: "rest/api/3/label", key: "values", pageSize: 1000}, allUnlessLimit(cmd))
 		if err != nil {
 			return err
 		}
-
-		// Response is {"values": ["label1", "label2", ...], "total": N}
-		var resp struct {
-			Values []string `json:"values"`
-		}
-		if json.Unmarshal(data, &resp) == nil {
-			var rows []map[string]any
-			for _, l := range resp.Values {
-				rows = append(rows, map[string]any{"label": l})
+		labels.note("labels")
+		rows := []map[string]any{}
+		for _, raw := range labels.items {
+			var l string
+			if err := json.Unmarshal(raw, &l); err != nil {
+				return fmt.Errorf("parse label: %w", err)
 			}
-			if rows == nil {
-				rows = []map[string]any{}
-			}
-			out, _ := json.Marshal(rows)
-			return printData("labels.list", out)
+			rows = append(rows, map[string]any{"label": l})
 		}
-		return printData("", data)
+		out, _ := json.Marshal(rows)
+		return printData("labels.list", out)
 	},
 }

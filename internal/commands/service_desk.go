@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"strconv"
 
 	"github.com/nicolasacchi/jx/internal/adf"
 	"github.com/nicolasacchi/jx/internal/jql"
@@ -72,18 +71,7 @@ Examples:
 			UpdatedSince(sdUpdated).
 			OrderBy("updated", "DESC")
 
-		params := url.Values{
-			"jql":        {q.Build()},
-			"maxResults": {strconv.Itoa(limitFlag)},
-			"fields":     {defaultSearchFields},
-		}
-
-		data, err := c.Get(context.Background(), "rest/api/3/search/jql", params)
-		if err != nil {
-			return err
-		}
-
-		return printData("issues.list", flattenIssues(data))
+		return printIssues(cmd.Context(), c, "issues.list", searchPath, url.Values{"jql": {q.Build()}})
 	},
 }
 

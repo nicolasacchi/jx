@@ -58,7 +58,7 @@ var remoteLinksListCmd = &cobra.Command{
 						Title string `json:"title"`
 					} `json:"object"`
 				}
-				if json.Unmarshal(raw, &rl) != nil {
+				if decodeLoose(raw, &rl) != nil {
 					continue
 				}
 				rows = append(rows, map[string]any{

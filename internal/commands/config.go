@@ -75,7 +75,7 @@ var configListCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cfg, err := config.ListProjects()
 		if err != nil {
-			return fmt.Errorf("no config file found; run 'jx config add' first")
+			return err
 		}
 
 		var rows []map[string]any
@@ -119,7 +119,7 @@ var configCurrentCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cfg, err := config.ListProjects()
 		if err != nil {
-			return fmt.Errorf("no config file found")
+			return err
 		}
 		if cfg.DefaultProject == "" {
 			fmt.Fprintln(cmd.OutOrStdout(), "(none)")

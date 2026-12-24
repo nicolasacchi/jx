@@ -47,8 +47,8 @@ Examples:
 			var issueTypes []struct {
 				Name     string `json:"name"`
 				Statuses []struct {
-					ID             string `json:"id"`
-					Name           string `json:"name"`
+					ID             string                `json:"id"`
+					Name           string                `json:"name"`
 					StatusCategory struct{ Name string } `json:"statusCategory"`
 				} `json:"statuses"`
 			}
@@ -85,11 +85,11 @@ Examples:
 			var rows []map[string]any
 			for _, raw := range statuses {
 				var s struct {
-					ID             string `json:"id"`
-					Name           string `json:"name"`
+					ID             string                `json:"id"`
+					Name           string                `json:"name"`
 					StatusCategory struct{ Name string } `json:"statusCategory"`
 				}
-				if json.Unmarshal(raw, &s) != nil {
+				if decodeLoose(raw, &s) != nil {
 					continue
 				}
 				rows = append(rows, map[string]any{

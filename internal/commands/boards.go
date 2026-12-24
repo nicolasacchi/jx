@@ -3,7 +3,6 @@ package commands
 import (
 	"context"
 	"net/url"
-	"strconv"
 
 	"github.com/spf13/cobra"
 )
@@ -32,15 +31,11 @@ var boardsListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		params := url.Values{"maxResults": {strconv.Itoa(limitFlag)}}
+		params := url.Values{}
 		if boardsProject != "" {
 			params.Set("projectKeyOrId", boardsProject)
 		}
-		data, err := c.Get(context.Background(), "rest/agile/1.0/board", params)
-		if err != nil {
-			return err
-		}
-		return printData("boards.list", extractValues(data, "values"))
+		return printList(cmd.Context(), c, "boards.list", "boards", pagedList{path: "rest/agile/1.0/board", params: params, key: "values"}, limitFlag)
 	},
 }
 

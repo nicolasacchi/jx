@@ -1,11 +1,14 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	"github.com/BurntSushi/toml"
+	cliconfig "github.com/nicolasacchi/clicore/config"
 )
 
 // Project holds credentials for a single Jira instance.
@@ -43,7 +46,7 @@ func loadConfigFile() (*Config, error) {
 	}
 	var cfg Config
 	if _, err := toml.DecodeFile(path, &cfg); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("config file %s: %w", path, cliconfig.SafeParseError(err))
 	}
 	return &cfg, nil
 }
@@ -53,15 +56,29 @@ func saveConfigFile(cfg *Config) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return err
+	// Temporary file and rename, mode 0600: an interrupted write leaves the old
+	// file, with its credentials, as it was.
+	return cliconfig.SaveTOML(path, cfg)
+}
+
+// loadOrEmpty loads the config file, or starts an empty config when there is no
+// file yet. Any other error is returned: saving over a file that cannot be read
+// would erase the credentials in it.
+func loadOrEmpty() (*Config, error) {
+	cfg, err := loadConfigFile()
+	if errors.Is(err, os.ErrNotExist) {
+		return &Config{}, nil
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0600)
-	if err != nil {
-		return err
+	return cfg, err
+}
+
+// loadExisting loads the config file for the commands that need one.
+func loadExisting() (*Config, error) {
+	cfg, err := loadConfigFile()
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("no config file found; run 'jx config add' first")
 	}
-	defer f.Close()
-	return toml.NewEncoder(f).Encode(cfg)
+	return cfg, err
 }
 
 func resolveProject(cfg *Config, projectFlag string) *Project {
@@ -82,13 +99,39 @@ func resolveProject(cfg *Config, projectFlag string) *Project {
 	return nil
 }
 
+// projectFor returns the project to read credentials from, nil when there is
+// none. A file that is there but cannot be read is an error, and so is a
+// --project that is not in it: falling back to the environment would use the
+// credentials of another account without a word.
+func projectFor(projectFlag string) (*Project, error) {
+	cfg, err := loadConfigFile()
+	if err != nil {
+		_, pathErr := configFilePath()
+		if pathErr == nil && !errors.Is(err, os.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
+			return nil, err
+		}
+		if projectFlag != "" {
+			return nil, fmt.Errorf("project %q not found: there is no config file", projectFlag)
+		}
+		return nil, nil
+	}
+	p := resolveProject(cfg, projectFlag)
+	if p == nil && projectFlag != "" {
+		return nil, fmt.Errorf("project %q not found in the config file ('jx config list' shows the names)", projectFlag)
+	}
+	return p, nil
+}
+
 // LoadCredentials resolves credentials from flag > env > config file.
 func LoadCredentials(emailFlag, tokenFlag, serverFlag, projectFlag string) (*Credentials, error) {
 	creds := &Credentials{}
 
 	// Try config file first for defaults
-	cfg, _ := loadConfigFile()
-	if p := resolveProject(cfg, projectFlag); p != nil {
+	p, err := projectFor(projectFlag)
+	if err != nil {
+		return nil, err
+	}
+	if p != nil {
 		creds.Email = p.Email
 		creds.Token = p.Token
 		creds.Server = p.Server
@@ -131,9 +174,9 @@ func LoadCredentials(emailFlag, tokenFlag, serverFlag, projectFlag string) (*Cre
 
 // AddProject saves a named project to the config file.
 func AddProject(name, email, token, server string) error {
-	cfg, err := loadConfigFile()
+	cfg, err := loadOrEmpty()
 	if err != nil {
-		cfg = &Config{}
+		return err
 	}
 	if cfg.Projects == nil {
 		cfg.Projects = make(map[string]*Project)
@@ -151,9 +194,9 @@ func AddProject(name, email, token, server string) error {
 
 // RemoveProject deletes a named project from the config file.
 func RemoveProject(name string) error {
-	cfg, err := loadConfigFile()
+	cfg, err := loadExisting()
 	if err != nil {
-		return fmt.Errorf("no config file found")
+		return err
 	}
 	if cfg.Projects == nil {
 		return fmt.Errorf("project %q not found", name)
@@ -177,9 +220,9 @@ func RemoveProject(name string) error {
 
 // SetDefaultProject sets the default project.
 func SetDefaultProject(name string) error {
-	cfg, err := loadConfigFile()
+	cfg, err := loadExisting()
 	if err != nil {
-		return fmt.Errorf("no config file found")
+		return err
 	}
 	if cfg.Projects == nil {
 		return fmt.Errorf("project %q not found", name)
@@ -193,7 +236,7 @@ func SetDefaultProject(name string) error {
 
 // ListProjects returns the loaded config.
 func ListProjects() (*Config, error) {
-	return loadConfigFile()
+	return loadExisting()
 }
 
 // MaskKey masks sensitive tokens for display.

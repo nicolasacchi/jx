@@ -4,9 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"os"
-	"strconv"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -51,55 +49,44 @@ var versionsListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		params := url.Values{"maxResults": {strconv.Itoa(limitFlag)}}
-		data, err := c.Get(context.Background(), "rest/api/3/project/"+versionsProject+"/version", params)
+		versions, err := fetchList(cmd.Context(), c, pagedList{path: "rest/api/3/project/" + versionsProject + "/version", key: "values"}, limitFlag)
 		if err != nil {
 			return err
 		}
-
-		var resp struct {
-			Values []json.RawMessage `json:"values"`
-			Total  int               `json:"total"`
+		versions.note("versions")
+		var rows []map[string]any
+		for _, raw := range versions.items {
+			var v struct {
+				ID          string `json:"id"`
+				Name        string `json:"name"`
+				Released    bool   `json:"released"`
+				Archived    bool   `json:"archived"`
+				ReleaseDate string `json:"releaseDate"`
+				Description string `json:"description"`
+			}
+			if decodeLoose(raw, &v) != nil {
+				continue
+			}
+			status := "unreleased"
+			if v.Released {
+				status = "released"
+			}
+			if v.Archived {
+				status = "archived"
+			}
+			rows = append(rows, map[string]any{
+				"id":          v.ID,
+				"name":        v.Name,
+				"status":      status,
+				"releaseDate": v.ReleaseDate,
+				"description": v.Description,
+			})
 		}
-		if json.Unmarshal(data, &resp) == nil && resp.Values != nil {
-			if resp.Total > 0 {
-				fmt.Fprintf(os.Stderr, "versions: %d total\n", resp.Total)
-			}
-			var rows []map[string]any
-			for _, raw := range resp.Values {
-				var v struct {
-					ID          string `json:"id"`
-					Name        string `json:"name"`
-					Released    bool   `json:"released"`
-					Archived    bool   `json:"archived"`
-					ReleaseDate string `json:"releaseDate"`
-					Description string `json:"description"`
-				}
-				if json.Unmarshal(raw, &v) != nil {
-					continue
-				}
-				status := "unreleased"
-				if v.Released {
-					status = "released"
-				}
-				if v.Archived {
-					status = "archived"
-				}
-				rows = append(rows, map[string]any{
-					"id":          v.ID,
-					"name":        v.Name,
-					"status":      status,
-					"releaseDate": v.ReleaseDate,
-					"description": v.Description,
-				})
-			}
-			if rows == nil {
-				rows = []map[string]any{}
-			}
-			out, _ := json.Marshal(rows)
-			return printData("versions.list", out)
+		if rows == nil {
+			rows = []map[string]any{}
 		}
-		return printData("", data)
+		out, _ := json.Marshal(rows)
+		return printData("versions.list", out)
 	},
 }
 
@@ -134,8 +121,12 @@ var versionsCreateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		var proj struct{ ID string `json:"id"` }
-		json.Unmarshal(projData, &proj)
+		var proj struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(projData, &proj); err != nil {
+			return fmt.Errorf("parse project: %w", err)
+		}
 
 		body := map[string]any{
 			"name":      versionsName,
@@ -156,7 +147,7 @@ var versionsCreateCmd = &cobra.Command{
 		}
 		if !quietFlag {
 			var created struct{ Name string }
-			json.Unmarshal(data, &created)
+			_ = json.Unmarshal(data, &created)
 			fmt.Fprintf(os.Stderr, "created version: %s\n", created.Name)
 		}
 		return printData("", data)

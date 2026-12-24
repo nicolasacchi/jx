@@ -9,6 +9,7 @@ import (
 	"mime/multipart"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 )
@@ -61,14 +62,14 @@ var attachmentsListCmd = &cobra.Command{
 			var rows []map[string]any
 			for _, raw := range resp.Fields.Attachment {
 				var att struct {
-					ID       string `json:"id"`
-					Filename string `json:"filename"`
-					Size     int64  `json:"size"`
-					MimeType string `json:"mimeType"`
-					Created  string `json:"created"`
+					ID       string                       `json:"id"`
+					Filename string                       `json:"filename"`
+					Size     int64                        `json:"size"`
+					MimeType string                       `json:"mimeType"`
+					Created  string                       `json:"created"`
 					Author   struct{ DisplayName string } `json:"author"`
 				}
-				if json.Unmarshal(raw, &att) != nil {
+				if decodeLoose(raw, &att) != nil {
 					continue
 				}
 				rows = append(rows, map[string]any{
@@ -110,7 +111,7 @@ Examples:
 		if err != nil {
 			return fmt.Errorf("open file: %w", err)
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 
 		var body bytes.Buffer
 		writer := multipart.NewWriter(&body)
@@ -121,7 +122,9 @@ Examples:
 		if _, err := io.Copy(part, f); err != nil {
 			return fmt.Errorf("copy file: %w", err)
 		}
-		writer.Close()
+		if err := writer.Close(); err != nil {
+			return fmt.Errorf("finish form: %w", err)
+		}
 
 		data, err := c.PostRaw(context.Background(),
 			"rest/api/3/issue/"+args[0]+"/attachments",
@@ -147,8 +150,10 @@ Examples:
   jx attachments get 12345 --output ./downloads/
 
 Reads the attachment metadata to learn the filename, then downloads the binary
-content. Skips the download if the destination file already exists with non-zero
-size (idempotent re-runs). Prints the absolute path to stderr on success.`,
+content. Skips the download if the destination file already exists with the size
+of this attachment (idempotent re-runs). A file with the same name and another
+size is another attachment: this one is saved as <attachment-id>-<filename>.
+Prints the path to stderr on success.`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient(cmd)
@@ -176,12 +181,13 @@ size (idempotent re-runs). Prints the absolute path to stderr on success.`,
 		if err := os.MkdirAll(attachOutput, 0o755); err != nil {
 			return fmt.Errorf("create output dir: %w", err)
 		}
-		outPath := filepath.Join(attachOutput, att.Filename)
+		name := attachmentFileNames([]attachmentMeta{{id: args[0], filename: att.Filename}})[0]
 
-		// 3. Idempotent skip: if destination exists with a non-zero size, assume done.
-		if info, err := os.Stat(outPath); err == nil && info.Size() > 0 {
+		// 3. Idempotent skip: the file is there with the size of this attachment.
+		outPath, done := attachmentTarget(attachOutput, name, args[0], att.Size)
+		if done {
 			if !quietFlag {
-				fmt.Fprintf(os.Stderr, "skipped (already exists): %s (%d bytes)\n", outPath, info.Size())
+				fmt.Fprintf(os.Stderr, "skipped (already exists): %s\n", outPath)
 			}
 			return nil
 		}
@@ -208,7 +214,9 @@ var attachmentsDownloadAllCmd = &cobra.Command{
 	Use:   "download-all <issue-key>",
 	Short: "Download all attachments for an issue",
 	Long: `Download every attachment from a Jira issue into a per-issue subdirectory
-under --output. Skips files already present (idempotent).
+under --output. Skips files already present with the same size (idempotent).
+When several attachments have the same name, the first keeps it and the others
+are saved as <attachment-id>-<filename>.
 
 Examples:
   jx attachments download-all PROJ-126 --output ./attachments/
@@ -257,17 +265,24 @@ Prints a one-line-per-file progress on stderr and a summary at the end.`,
 			return nil
 		}
 
+		metas := make([]attachmentMeta, total)
+		for i, att := range resp.Fields.Attachment {
+			metas[i] = attachmentMeta{id: att.ID, filename: att.Filename}
+		}
+		names := attachmentFileNames(metas)
+
 		downloaded := 0
 		skipped := 0
 		failed := 0
 		for i, att := range resp.Fields.Attachment {
-			outPath := filepath.Join(issueDir, att.Filename)
+			outPath, done := attachmentTarget(issueDir, names[i], att.ID, att.Size)
+			name := filepath.Base(outPath)
 
 			// Idempotent skip
-			if info, err := os.Stat(outPath); err == nil && info.Size() > 0 {
+			if done {
 				skipped++
 				if !quietFlag {
-					fmt.Fprintf(os.Stderr, "  [%d/%d] %s (skipped, exists)\n", i+1, total, att.Filename)
+					fmt.Fprintf(os.Stderr, "  [%d/%d] %s (skipped, exists)\n", i+1, total, name)
 				}
 				continue
 			}
@@ -278,17 +293,17 @@ Prints a one-line-per-file progress on stderr and a summary at the end.`,
 			body, derr := c.GetBinary(context.Background(), "rest/api/3/attachment/content/"+att.ID, nil)
 			if derr != nil {
 				failed++
-				fmt.Fprintf(os.Stderr, "  [%d/%d] %s FAILED: %v\n", i+1, total, att.Filename, derr)
+				fmt.Fprintf(os.Stderr, "  [%d/%d] %s FAILED: %v\n", i+1, total, name, derr)
 				continue
 			}
 			if err := os.WriteFile(outPath, body, 0o644); err != nil {
 				failed++
-				fmt.Fprintf(os.Stderr, "  [%d/%d] %s FAILED to write: %v\n", i+1, total, att.Filename, err)
+				fmt.Fprintf(os.Stderr, "  [%d/%d] %s FAILED to write: %v\n", i+1, total, name, err)
 				continue
 			}
 			downloaded++
 			if !quietFlag {
-				fmt.Fprintf(os.Stderr, "  [%d/%d] %s (%d KB)\n", i+1, total, att.Filename, len(body)/1024)
+				fmt.Fprintf(os.Stderr, "  [%d/%d] %s (%d KB)\n", i+1, total, name, len(body)/1024)
 			}
 		}
 
@@ -320,4 +335,28 @@ var attachmentsDeleteCmd = &cobra.Command{
 		}
 		return nil
 	},
+}
+
+// attachmentTarget returns the path to save an attachment to, and whether it is
+// already there. A file with that name and another size is not this attachment (an
+// earlier download of another one, or a cut one): the id then goes before the name.
+// size 0 means unknown, and any file that is not empty counts.
+func attachmentTarget(dir, name, id string, size int64) (path string, done bool) {
+	path = filepath.Join(dir, name)
+	present := func(p string) (exists, same bool) {
+		info, err := os.Stat(p)
+		if err != nil || info.Size() == 0 {
+			return false, false
+		}
+		return true, size <= 0 || info.Size() == size
+	}
+	exists, same := present(path)
+	if !exists || same {
+		return path, same
+	}
+	if !strings.HasPrefix(name, id+"-") {
+		path = filepath.Join(dir, id+"-"+name)
+		_, same = present(path)
+	}
+	return path, same
 }

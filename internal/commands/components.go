@@ -54,11 +54,11 @@ var componentsListCmd = &cobra.Command{
 			var rows []map[string]any
 			for _, raw := range items {
 				var comp struct {
-					ID   string `json:"id"`
-					Name string `json:"name"`
+					ID   string                        `json:"id"`
+					Name string                        `json:"name"`
 					Lead *struct{ DisplayName string } `json:"lead"`
 				}
-				if json.Unmarshal(raw, &comp) != nil {
+				if decodeLoose(raw, &comp) != nil {
 					continue
 				}
 				row := map[string]any{"id": comp.ID, "name": comp.Name}

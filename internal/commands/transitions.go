@@ -58,7 +58,7 @@ Examples:
 						Name string `json:"name"`
 					} `json:"to"`
 				}
-				if json.Unmarshal(raw, &t) != nil {
+				if decodeLoose(raw, &t) != nil {
 					continue
 				}
 				flattened = append(flattened, map[string]any{

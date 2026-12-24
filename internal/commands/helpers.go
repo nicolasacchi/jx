@@ -1,9 +1,8 @@
 package commands
 
 import (
+	"bytes"
 	"encoding/json"
-	"fmt"
-	"os"
 	"strings"
 
 	"github.com/nicolasacchi/jx/internal/adf"
@@ -12,18 +11,19 @@ import (
 // defaultSearchFields is the set of fields requested on search/list operations.
 const defaultSearchFields = "summary,status,issuetype,priority,assignee,reporter,created,updated,labels,parent,description,fixVersions,components,resolution,duedate,customfield_10020,customfield_10028,customfield_10014,customfield_10021,issuelinks,subtasks"
 
-// flattenIssue converts a Jira issue response into a flat map for output.
+// flattenIssue converts a Jira issue response into a flat map for output. A field
+// with an unexpected type is left out; nil means that raw is not a JSON object.
 func flattenIssue(raw json.RawMessage) map[string]any {
 	var issue struct {
 		Key    string `json:"key"`
 		ID     string `json:"id"`
 		Self   string `json:"self"`
 		Fields struct {
-			Summary   string `json:"summary"`
-			DueDate   string `json:"duedate"`
-			Created   string `json:"created"`
-			Updated   string `json:"updated"`
-			Labels    []string `json:"labels"`
+			Summary   string                 `json:"summary"`
+			DueDate   string                 `json:"duedate"`
+			Created   string                 `json:"created"`
+			Updated   string                 `json:"updated"`
+			Labels    []string               `json:"labels"`
 			Status    *struct{ Name string } `json:"status"`
 			IssueType *struct{ Name string } `json:"issuetype"`
 			Priority  *struct{ Name string } `json:"priority"`
@@ -34,8 +34,8 @@ func flattenIssue(raw json.RawMessage) map[string]any {
 			Reporter *struct {
 				DisplayName string `json:"displayName"`
 			} `json:"reporter"`
-			Parent     *struct{ Key string } `json:"parent"`
-			Resolution *struct{ Name string } `json:"resolution"`
+			Parent      *struct{ Key string }  `json:"parent"`
+			Resolution  *struct{ Name string } `json:"resolution"`
 			FixVersions []struct {
 				ID   string `json:"id"`
 				Name string `json:"name"`
@@ -61,7 +61,7 @@ func flattenIssue(raw json.RawMessage) map[string]any {
 			Subtasks []struct {
 				Key    string `json:"key"`
 				Fields struct {
-					Summary string          `json:"summary"`
+					Summary string                 `json:"summary"`
 					Status  *struct{ Name string } `json:"status"`
 				} `json:"fields"`
 			} `json:"subtasks"`
@@ -70,19 +70,21 @@ func flattenIssue(raw json.RawMessage) map[string]any {
 				RemainingEstimate string `json:"remainingEstimate"`
 				TimeSpent         string `json:"timeSpent"`
 			} `json:"timetracking"`
-			Votes   *struct{ Votes int } `json:"votes"`
-			Watches *struct{ WatchCount int } `json:"watches"`
-			Description json.RawMessage `json:"description"`
+			Votes       *struct{ Votes int }      `json:"votes"`
+			Watches     *struct{ WatchCount int } `json:"watches"`
+			Description json.RawMessage           `json:"description"`
 
 			// Custom fields
-			Sprint     json.RawMessage `json:"customfield_10020"` // Sprint (array)
-			StoryPts   *float64        `json:"customfield_10028"` // Story Points
-			EpicLink   string          `json:"customfield_10014"` // Epic Link
-			Flagged    json.RawMessage `json:"customfield_10021"` // Flagged (array)
+			// The ids differ between Jira sites: on another site the same id can be a
+			// field of any type, so each one is decoded on its own.
+			Sprint   json.RawMessage `json:"customfield_10020"` // Sprint (array)
+			StoryPts json.RawMessage `json:"customfield_10028"` // Story Points (number)
+			EpicLink json.RawMessage `json:"customfield_10014"` // Epic Link (string)
+			Flagged  json.RawMessage `json:"customfield_10021"` // Flagged (array)
 		} `json:"fields"`
 	}
 
-	if json.Unmarshal(raw, &issue) != nil {
+	if !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) || decodeLoose(raw, &issue) != nil {
 		return nil
 	}
 
@@ -219,13 +221,15 @@ func flattenIssue(raw json.RawMessage) map[string]any {
 	}
 
 	// Story points
-	if issue.Fields.StoryPts != nil {
-		flat["storyPoints"] = *issue.Fields.StoryPts
+	var points *float64
+	if json.Unmarshal(issue.Fields.StoryPts, &points) == nil && points != nil {
+		flat["storyPoints"] = *points
 	}
 
 	// Epic link
-	if issue.Fields.EpicLink != "" {
-		flat["epicLink"] = issue.Fields.EpicLink
+	var epic string
+	if json.Unmarshal(issue.Fields.EpicLink, &epic) == nil && epic != "" {
+		flat["epicLink"] = epic
 	}
 
 	// Flagged
@@ -264,64 +268,18 @@ func isFlagged(data json.RawMessage) bool {
 	return false
 }
 
-// flattenIssues converts a list of Jira issue responses into flat maps.
-func flattenIssues(data json.RawMessage) json.RawMessage {
-	var searchResp struct {
-		Issues        []json.RawMessage `json:"issues"`
-		Total         int               `json:"total"`
-		NextPageToken string            `json:"nextPageToken"`
-		IsLast        bool              `json:"isLast"`
-	}
-
-	if json.Unmarshal(data, &searchResp) == nil && searchResp.Issues != nil {
-		count := len(searchResp.Issues)
-		if searchResp.Total > 0 {
-			fmt.Fprintf(os.Stderr, "issues: %d total results\n", searchResp.Total)
-		} else if !searchResp.IsLast {
-			fmt.Fprintf(os.Stderr, "issues: %d returned (more available)\n", count)
+// flattenIssues converts Jira issues into flat maps, one for each issue: what is not
+// an object is passed on as it is.
+func flattenIssues(issues []json.RawMessage) []any {
+	rows := make([]any, len(issues))
+	for i, raw := range issues {
+		if flat := flattenIssue(raw); flat != nil {
+			rows[i] = flat
 		} else {
-			fmt.Fprintf(os.Stderr, "issues: %d results\n", count)
+			rows[i] = raw
 		}
-
-		var flattened []map[string]any
-		for _, raw := range searchResp.Issues {
-			if flat := flattenIssue(raw); flat != nil {
-				flattened = append(flattened, flat)
-			}
-		}
-		if flattened == nil {
-			flattened = []map[string]any{}
-		}
-		out, _ := json.Marshal(flattened)
-		return out
 	}
-
-	var issues []json.RawMessage
-	if json.Unmarshal(data, &issues) == nil {
-		var flattened []map[string]any
-		for _, raw := range issues {
-			if flat := flattenIssue(raw); flat != nil {
-				flattened = append(flattened, flat)
-			}
-		}
-		if flattened == nil {
-			flattened = []map[string]any{}
-		}
-		out, _ := json.Marshal(flattened)
-		return out
-	}
-
-	return data
-}
-
-// truncateArray limits a JSON array to n items.
-func truncateArray(data json.RawMessage, n int) json.RawMessage {
-	var items []json.RawMessage
-	if json.Unmarshal(data, &items) != nil || len(items) <= n {
-		return data
-	}
-	out, _ := json.Marshal(items[:n])
-	return out
+	return rows
 }
 
 // buildBrowseURL constructs a Jira issue URL.

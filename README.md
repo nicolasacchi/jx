@@ -129,7 +129,7 @@ Creates a comment with an italic intro and a code block containing the full prom
 | `properties` | list, get, set, delete |
 | `worklogs` | list, add |
 | `watchers` | list, add, remove |
-| `attachments` | list, add, get, delete |
+| `attachments` | list, add, get, download-all, delete |
 | `service-desk` | list, get, create |
 | `bulk` | edit, move |
 | `audit` | list |
@@ -143,10 +143,10 @@ Creates a comment with an italic intro and a code block containing the full prom
 | `--email` | `JIRA_EMAIL` | Jira account email |
 | `--token` | `JIRA_API_TOKEN` | Jira API token |
 | `--server` | `JIRA_SERVER` | Jira server URL |
-| `--project` | — | Named project from config |
+| `--project` | — | Named project from config. An unknown name is an error |
 | `--json` | false | Force JSON output |
 | `--jq` | — | gjson filter path |
-| `--limit` | 50 | Max results |
+| `--limit` | 50 | Max results, over as many pages as needed. `0` = all. When the limit cuts a list, stderr says so. `comments list`, `labels list`, `worklogs list` and `bulk` take everything unless `--limit` is given |
 | `-v` | false | Verbose (request/response to stderr) |
 | `-q` | false | Quiet (suppress non-error output) |
 
@@ -157,6 +157,8 @@ Three-tier resolution (first non-empty wins):
 1. `--email`/`--token`/`--server` flags
 2. `JIRA_EMAIL`/`JIRA_API_TOKEN`/`JIRA_SERVER` environment variables
 3. `~/.config/jx/config.toml` multi-project config
+
+A config file that cannot be parsed is an error for every command, also when the environment has credentials, and `jx config add` never writes over it.
 
 ```bash
 jx config add production --email user@example.com --token TOKEN --server https://instance.atlassian.net
@@ -186,9 +188,11 @@ internal/
 | Code | Meaning |
 |------|---------|
 | 0 | Success |
-| 1 | API error (400, 5xx) |
+| 1 | API error (400, 5xx), wrong usage, or an incomplete `overview` |
 | 3 | Auth error (401, 403) |
 | 4 | Not found (404) |
+
+`bulk edit` and `bulk move` go on after a failure, then exit with the code of the last one.
 
 ## License
 
