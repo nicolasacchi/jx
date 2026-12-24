@@ -11,17 +11,17 @@ import (
 )
 
 var (
-	version            = "dev"
-	emailFlag          string
-	tokenFlag          string
-	serverFlag         string
-	projectFlag        string
-	jsonFlag           bool
-	jqFlag             string
-	limitFlag          int
-	verboseFlag        bool
-	quietFlag          bool
-	descriptionFormat  string
+	version           = "dev"
+	emailFlag         string
+	tokenFlag         string
+	serverFlag        string
+	projectFlag       string
+	jsonFlag          bool
+	jqFlag            string
+	limitFlag         int
+	verboseFlag       bool
+	quietFlag         bool
+	descriptionFormat string
 )
 
 var rootCmd = &cobra.Command{

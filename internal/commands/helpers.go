@@ -19,11 +19,11 @@ func flattenIssue(raw json.RawMessage) map[string]any {
 		ID     string `json:"id"`
 		Self   string `json:"self"`
 		Fields struct {
-			Summary   string `json:"summary"`
-			DueDate   string `json:"duedate"`
-			Created   string `json:"created"`
-			Updated   string `json:"updated"`
-			Labels    []string `json:"labels"`
+			Summary   string                 `json:"summary"`
+			DueDate   string                 `json:"duedate"`
+			Created   string                 `json:"created"`
+			Updated   string                 `json:"updated"`
+			Labels    []string               `json:"labels"`
 			Status    *struct{ Name string } `json:"status"`
 			IssueType *struct{ Name string } `json:"issuetype"`
 			Priority  *struct{ Name string } `json:"priority"`
@@ -34,8 +34,8 @@ func flattenIssue(raw json.RawMessage) map[string]any {
 			Reporter *struct {
 				DisplayName string `json:"displayName"`
 			} `json:"reporter"`
-			Parent     *struct{ Key string } `json:"parent"`
-			Resolution *struct{ Name string } `json:"resolution"`
+			Parent      *struct{ Key string }  `json:"parent"`
+			Resolution  *struct{ Name string } `json:"resolution"`
 			FixVersions []struct {
 				ID   string `json:"id"`
 				Name string `json:"name"`
@@ -61,7 +61,7 @@ func flattenIssue(raw json.RawMessage) map[string]any {
 			Subtasks []struct {
 				Key    string `json:"key"`
 				Fields struct {
-					Summary string          `json:"summary"`
+					Summary string                 `json:"summary"`
 					Status  *struct{ Name string } `json:"status"`
 				} `json:"fields"`
 			} `json:"subtasks"`
@@ -70,15 +70,15 @@ func flattenIssue(raw json.RawMessage) map[string]any {
 				RemainingEstimate string `json:"remainingEstimate"`
 				TimeSpent         string `json:"timeSpent"`
 			} `json:"timetracking"`
-			Votes   *struct{ Votes int } `json:"votes"`
-			Watches *struct{ WatchCount int } `json:"watches"`
-			Description json.RawMessage `json:"description"`
+			Votes       *struct{ Votes int }      `json:"votes"`
+			Watches     *struct{ WatchCount int } `json:"watches"`
+			Description json.RawMessage           `json:"description"`
 
 			// Custom fields
-			Sprint     json.RawMessage `json:"customfield_10020"` // Sprint (array)
-			StoryPts   *float64        `json:"customfield_10028"` // Story Points
-			EpicLink   string          `json:"customfield_10014"` // Epic Link
-			Flagged    json.RawMessage `json:"customfield_10021"` // Flagged (array)
+			Sprint   json.RawMessage `json:"customfield_10020"` // Sprint (array)
+			StoryPts *float64        `json:"customfield_10028"` // Story Points
+			EpicLink string          `json:"customfield_10014"` // Epic Link
+			Flagged  json.RawMessage `json:"customfield_10021"` // Flagged (array)
 		} `json:"fields"`
 	}
 

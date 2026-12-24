@@ -61,11 +61,11 @@ var attachmentsListCmd = &cobra.Command{
 			var rows []map[string]any
 			for _, raw := range resp.Fields.Attachment {
 				var att struct {
-					ID       string `json:"id"`
-					Filename string `json:"filename"`
-					Size     int64  `json:"size"`
-					MimeType string `json:"mimeType"`
-					Created  string `json:"created"`
+					ID       string                       `json:"id"`
+					Filename string                       `json:"filename"`
+					Size     int64                        `json:"size"`
+					MimeType string                       `json:"mimeType"`
+					Created  string                       `json:"created"`
 					Author   struct{ DisplayName string } `json:"author"`
 				}
 				if json.Unmarshal(raw, &att) != nil {

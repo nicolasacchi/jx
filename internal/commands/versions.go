@@ -134,7 +134,9 @@ var versionsCreateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		var proj struct{ ID string `json:"id"` }
+		var proj struct {
+			ID string `json:"id"`
+		}
 		json.Unmarshal(projData, &proj)
 
 		body := map[string]any{

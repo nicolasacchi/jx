@@ -54,22 +54,22 @@ var worklogsListCmd = &cobra.Command{
 			var flattened []map[string]any
 			for _, raw := range resp.Worklogs {
 				var wl struct {
-					ID        string `json:"id"`
+					ID        string                       `json:"id"`
 					Author    struct{ DisplayName string } `json:"author"`
-					Created   string `json:"created"`
-					Updated   string `json:"updated"`
-					TimeSpent string `json:"timeSpent"`
-					Comment   json.RawMessage `json:"comment"`
+					Created   string                       `json:"created"`
+					Updated   string                       `json:"updated"`
+					TimeSpent string                       `json:"timeSpent"`
+					Comment   json.RawMessage              `json:"comment"`
 				}
 				if json.Unmarshal(raw, &wl) != nil {
 					continue
 				}
 				flattened = append(flattened, map[string]any{
-					"id":         wl.ID,
-					"author":     wl.Author.DisplayName,
-					"timeSpent":  wl.TimeSpent,
-					"created":    wl.Created,
-					"comment":    extractADFText(wl.Comment),
+					"id":        wl.ID,
+					"author":    wl.Author.DisplayName,
+					"timeSpent": wl.TimeSpent,
+					"created":   wl.Created,
+					"comment":   extractADFText(wl.Comment),
 				})
 			}
 			if flattened == nil {

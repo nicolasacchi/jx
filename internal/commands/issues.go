@@ -412,9 +412,9 @@ Examples:
 			var flattened []map[string]any
 			for _, raw := range resp.Values {
 				var entry struct {
-					ID      string `json:"id"`
+					ID      string                       `json:"id"`
 					Author  struct{ DisplayName string } `json:"author"`
-					Created string `json:"created"`
+					Created string                       `json:"created"`
 					Items   []struct {
 						Field      string `json:"field"`
 						FromString string `json:"fromString"`

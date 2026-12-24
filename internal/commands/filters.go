@@ -51,10 +51,10 @@ var filtersListCmd = &cobra.Command{
 			var rows []map[string]any
 			for _, raw := range filters {
 				var f struct {
-					ID    string `json:"id"`
-					Name  string `json:"name"`
+					ID    string                       `json:"id"`
+					Name  string                       `json:"name"`
 					Owner struct{ DisplayName string } `json:"owner"`
-					JQL   string `json:"jql"`
+					JQL   string                       `json:"jql"`
 				}
 				if json.Unmarshal(raw, &f) != nil {
 					continue
@@ -110,7 +110,10 @@ var filtersCreateCmd = &cobra.Command{
 			return err
 		}
 		if !quietFlag {
-			var created struct{ ID string; Name string }
+			var created struct {
+				ID   string
+				Name string
+			}
 			json.Unmarshal(data, &created)
 			fmt.Fprintf(os.Stderr, "filter created: %s (%s)\n", created.Name, created.ID)
 		}
