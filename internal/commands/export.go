@@ -72,7 +72,7 @@ Examples:
 		if err != nil {
 			return fmt.Errorf("create issues.jsonl: %w", err)
 		}
-		defer issuesFile.Close()
+		defer func() { _ = issuesFile.Close() }()
 
 		var allIssues []exportedIssue
 		var nextPageToken string
@@ -116,7 +116,7 @@ Examples:
 			for _, raw := range searchResp.Issues {
 				flat := flattenIssue(raw)
 				if flat == nil {
-					continue
+					return fmt.Errorf("unexpected issue in the answer from Jira: %.100s", raw)
 				}
 
 				// Convert description to markdown
@@ -139,9 +139,13 @@ Examples:
 				allIssues = append(allIssues, ei)
 
 				// Write to JSONL
-				line, _ := json.Marshal(flat)
-				issuesFile.Write(line)
-				issuesFile.WriteString("\n")
+				line, err := json.Marshal(flat)
+				if err != nil {
+					return fmt.Errorf("encode %s: %w", key, err)
+				}
+				if _, err := issuesFile.Write(append(line, '\n')); err != nil {
+					return fmt.Errorf("write issues.jsonl: %w", err)
+				}
 				totalExported++
 			}
 
@@ -288,55 +292,17 @@ Examples:
 	},
 }
 
-// commentsPageSize is the page size requested from Jira (its default is also 100).
-const commentsPageSize = 100
-
 // fetchAllComments reads every page of an issue's comments, with bodies as markdown.
 func fetchAllComments(ctx context.Context, c *client.Client, key string) ([]map[string]any, error) {
-	var comments []map[string]any
-	for startAt := 0; ; {
-		data, err := c.Get(ctx, "rest/api/3/issue/"+key+"/comment", url.Values{
-			"startAt":    {strconv.Itoa(startAt)},
-			"maxResults": {strconv.Itoa(commentsPageSize)},
-		})
-		if err != nil {
-			return nil, err
-		}
-
-		var page struct {
-			Comments []struct {
-				ID     string          `json:"id"`
-				Body   json.RawMessage `json:"body"`
-				Author struct {
-					DisplayName string `json:"displayName"`
-				} `json:"author"`
-				Created string `json:"created"`
-				Updated string `json:"updated"`
-			} `json:"comments"`
-			Total int `json:"total"`
-		}
-		if err := json.Unmarshal(data, &page); err != nil {
-			return nil, fmt.Errorf("parse comments: %w", err)
-		}
-
-		for _, cm := range page.Comments {
-			comments = append(comments, map[string]any{
-				"id":      cm.ID,
-				"author":  cm.Author.DisplayName,
-				"body":    adf.ToMarkdownFromJSON(cm.Body),
-				"created": cm.Created,
-				"updated": cm.Updated,
-			})
-		}
-
-		startAt += len(page.Comments)
-		if startAt >= page.Total {
-			return comments, nil
-		}
-		if len(page.Comments) == 0 {
-			return nil, fmt.Errorf("got %d of %d comments", startAt, page.Total)
-		}
+	l, err := fetchList(ctx, c, commentsOf(key), 0)
+	if err != nil {
+		return nil, err
 	}
+	var comments []map[string]any
+	for _, raw := range l.items {
+		comments = append(comments, flattenComment(raw, adf.ToMarkdownFromJSON))
+	}
+	return comments, nil
 }
 
 // attachmentFileNames returns the name each attachment is saved under. Jira allows
@@ -347,9 +313,13 @@ func attachmentFileNames(atts []attachmentMeta) []string {
 	used := map[string]bool{}
 	names := make([]string, len(atts))
 	for i, a := range atts {
-		name := a.filename
+		// Only the last element: a name must never lead out of the directory.
+		name := filepath.Base(filepath.Clean("/" + a.filename))
+		if name == "/" {
+			name = a.id
+		}
 		if used[strings.ToLower(name)] {
-			name = a.id + "-" + a.filename
+			name = a.id + "-" + name
 		}
 		used[strings.ToLower(name)] = true
 		names[i] = name
@@ -386,7 +356,7 @@ func extractAttachments(raw json.RawMessage) []attachmentMeta {
 			} `json:"attachment"`
 		} `json:"fields"`
 	}
-	if json.Unmarshal(raw, &issue) != nil {
+	if decodeLoose(raw, &issue) != nil {
 		return nil
 	}
 	var metas []attachmentMeta

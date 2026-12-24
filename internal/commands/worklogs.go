@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/nicolasacchi/jx/internal/adf"
 	"github.com/spf13/cobra"
 )
 
@@ -38,47 +39,38 @@ var worklogsListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		data, err := c.Get(context.Background(), "rest/api/3/issue/"+args[0]+"/worklog", nil)
+		// Without --limit, all of them.
+		worklogs, err := fetchList(cmd.Context(), c, pagedList{path: "rest/api/3/issue/" + args[0] + "/worklog", key: "worklogs", pageSize: 1000}, allUnlessLimit(cmd))
 		if err != nil {
 			return err
 		}
-
-		var resp struct {
-			Worklogs []json.RawMessage `json:"worklogs"`
-			Total    int               `json:"total"`
+		worklogs.note("worklogs")
+		var flattened []map[string]any
+		for _, raw := range worklogs.items {
+			var wl struct {
+				ID        string                       `json:"id"`
+				Author    struct{ DisplayName string } `json:"author"`
+				Created   string                       `json:"created"`
+				Updated   string                       `json:"updated"`
+				TimeSpent string                       `json:"timeSpent"`
+				Comment   json.RawMessage              `json:"comment"`
+			}
+			if decodeLoose(raw, &wl) != nil {
+				continue
+			}
+			flattened = append(flattened, map[string]any{
+				"id":        wl.ID,
+				"author":    wl.Author.DisplayName,
+				"timeSpent": wl.TimeSpent,
+				"created":   wl.Created,
+				"comment":   adf.PlainText(wl.Comment),
+			})
 		}
-		if json.Unmarshal(data, &resp) == nil && resp.Worklogs != nil {
-			if resp.Total > 0 {
-				fmt.Fprintf(os.Stderr, "worklogs: %d total\n", resp.Total)
-			}
-			var flattened []map[string]any
-			for _, raw := range resp.Worklogs {
-				var wl struct {
-					ID        string                       `json:"id"`
-					Author    struct{ DisplayName string } `json:"author"`
-					Created   string                       `json:"created"`
-					Updated   string                       `json:"updated"`
-					TimeSpent string                       `json:"timeSpent"`
-					Comment   json.RawMessage              `json:"comment"`
-				}
-				if json.Unmarshal(raw, &wl) != nil {
-					continue
-				}
-				flattened = append(flattened, map[string]any{
-					"id":        wl.ID,
-					"author":    wl.Author.DisplayName,
-					"timeSpent": wl.TimeSpent,
-					"created":   wl.Created,
-					"comment":   extractADFText(wl.Comment),
-				})
-			}
-			if flattened == nil {
-				flattened = []map[string]any{}
-			}
-			out, _ := json.Marshal(flattened)
-			return printData("", out)
+		if flattened == nil {
+			flattened = []map[string]any{}
 		}
-		return printData("", data)
+		out, _ := json.Marshal(flattened)
+		return printData("", out)
 	},
 }
 

@@ -1,9 +1,7 @@
 package commands
 
 import (
-	"context"
 	"net/url"
-	"strconv"
 
 	"github.com/spf13/cobra"
 )
@@ -42,7 +40,7 @@ Examples:
 			return err
 		}
 
-		params := url.Values{"limit": {strconv.Itoa(limitFlag)}}
+		params := url.Values{}
 		if auditFrom != "" {
 			params.Set("from", auditFrom)
 		}
@@ -53,11 +51,13 @@ Examples:
 			params.Set("filter", auditFilter)
 		}
 
-		data, err := c.Get(context.Background(), "rest/api/3/auditing/record", params)
-		if err != nil {
-			return err
-		}
-
-		return printData("", extractValues(data, "records"))
+		return printList(cmd.Context(), c, "", "audit records", pagedList{
+			path:       "rest/api/3/auditing/record",
+			params:     params,
+			key:        "records",
+			pageSize:   1000,
+			startParam: "offset",
+			sizeParam:  "limit",
+		}, limitFlag)
 	},
 }

@@ -251,7 +251,7 @@ func renderNode(sb *strings.Builder, node Node, indent string) {
 		if alt == "" {
 			alt = "attachment"
 		}
-		sb.WriteString(fmt.Sprintf("[%s]", alt))
+		fmt.Fprintf(sb, "[%s]", alt)
 		sb.WriteString("\n")
 	default:
 		// Unknown block node — try to extract text recursively
@@ -261,8 +261,7 @@ func renderNode(sb *strings.Builder, node Node, indent string) {
 				renderNode(sb, child, indent)
 			}
 		} else {
-			text, _ := node["text"].(string)
-			if text != "" {
+			if text := leafText(node); text != "" {
 				sb.WriteString(indent)
 				sb.WriteString(text)
 				sb.WriteString("\n")
@@ -278,26 +277,11 @@ func renderInlineContent(sb *strings.Builder, node Node) {
 		if typ == "text" {
 			text, _ := child["text"].(string)
 			sb.WriteString(applyMarks(text, child))
-		} else if typ == "hardBreak" {
-			sb.WriteString("\n")
-		} else if typ == "mention" {
-			text, _ := child["attrs"].(map[string]any)["text"].(string)
-			if text != "" {
-				sb.WriteString(text)
-			}
-		} else if typ == "inlineCard" {
-			url := getAttrString(child, "url")
-			if url != "" {
-				sb.WriteString(url)
-			}
+		} else if text := leafText(child); text != "" {
+			sb.WriteString(text)
 		} else {
 			// Recurse for unknown inline types
-			text, _ := child["text"].(string)
-			if text != "" {
-				sb.WriteString(text)
-			} else {
-				renderInlineContent(sb, child)
-			}
+			renderInlineContent(sb, child)
 		}
 	}
 }

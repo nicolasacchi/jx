@@ -1,9 +1,7 @@
 package commands
 
 import (
-	"context"
 	"net/url"
-	"strconv"
 	"strings"
 
 	"github.com/nicolasacchi/jx/internal/jql"
@@ -113,17 +111,6 @@ Examples:
 			}
 		}
 
-		params := url.Values{
-			"jql":        {jqlStr},
-			"maxResults": {strconv.Itoa(limitFlag)},
-			"fields":     {defaultSearchFields},
-		}
-
-		data, err := c.Get(context.Background(), "rest/api/3/search/jql", params)
-		if err != nil {
-			return err
-		}
-
-		return printData("search", flattenIssues(data))
+		return printIssues(cmd.Context(), c, "search", searchPath, url.Values{"jql": {jqlStr}})
 	},
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/url"
-	"strconv"
 
 	"github.com/nicolasacchi/jx/internal/jql"
 	"github.com/spf13/cobra"
@@ -35,16 +34,7 @@ var epicsListCmd = &cobra.Command{
 			return err
 		}
 		q := jql.New().Project(epicsProject).Type("Epic").OrderBy("updated", "DESC")
-		params := url.Values{
-			"jql":        {q.Build()},
-			"maxResults": {strconv.Itoa(limitFlag)},
-			"fields":     {defaultSearchFields},
-		}
-		data, err := c.Get(context.Background(), "rest/api/3/search/jql", params)
-		if err != nil {
-			return err
-		}
-		return printData("epics.list", flattenIssues(data))
+		return printIssues(cmd.Context(), c, "epics.list", searchPath, url.Values{"jql": {q.Build()}})
 	},
 }
 
@@ -79,15 +69,6 @@ var epicsIssuesCmd = &cobra.Command{
 			return err
 		}
 		q := jql.New().Epic(args[0]).OrderBy("updated", "DESC")
-		params := url.Values{
-			"jql":        {q.Build()},
-			"maxResults": {strconv.Itoa(limitFlag)},
-			"fields":     {defaultSearchFields},
-		}
-		data, err := c.Get(context.Background(), "rest/api/3/search/jql", params)
-		if err != nil {
-			return err
-		}
-		return printData("issues.list", flattenIssues(data))
+		return printIssues(cmd.Context(), c, "issues.list", searchPath, url.Values{"jql": {q.Build()}})
 	},
 }

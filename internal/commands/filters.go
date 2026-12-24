@@ -56,7 +56,7 @@ var filtersListCmd = &cobra.Command{
 					Owner struct{ DisplayName string } `json:"owner"`
 					JQL   string                       `json:"jql"`
 				}
-				if json.Unmarshal(raw, &f) != nil {
+				if decodeLoose(raw, &f) != nil {
 					continue
 				}
 				rows = append(rows, map[string]any{
@@ -114,7 +114,7 @@ var filtersCreateCmd = &cobra.Command{
 				ID   string
 				Name string
 			}
-			json.Unmarshal(data, &created)
+			_ = json.Unmarshal(data, &created)
 			fmt.Fprintf(os.Stderr, "filter created: %s (%s)\n", created.Name, created.ID)
 		}
 		return printData("", data)

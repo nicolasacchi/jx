@@ -11,7 +11,6 @@ import (
 )
 
 var (
-	version           = "dev"
 	emailFlag         string
 	tokenFlag         string
 	serverFlag        string
@@ -43,7 +42,6 @@ Usage examples:
 
 // SetVersion sets the version displayed by --version.
 func SetVersion(v string) {
-	version = v
 	rootCmd.Version = v
 }
 
@@ -53,7 +51,7 @@ func Execute() error {
 	if err != nil {
 		var apiErr *client.APIError
 		if errors.As(err, &apiErr) {
-			output.PrintError(apiErr.Error(), apiErr.StatusCode)
+			output.PrintError(err.Error(), apiErr.StatusCode)
 			os.Exit(apiErr.ExitCode())
 		}
 	}
@@ -83,7 +81,7 @@ func init() {
 	rootCmd.PersistentFlags().StringVar(&projectFlag, "project", "", "Use named project from config")
 	rootCmd.PersistentFlags().BoolVar(&jsonFlag, "json", false, "Force JSON output (auto-enabled when piped)")
 	rootCmd.PersistentFlags().StringVar(&jqFlag, "jq", "", "Apply gjson path filter to JSON output")
-	rootCmd.PersistentFlags().IntVar(&limitFlag, "limit", 50, "Max results")
+	rootCmd.PersistentFlags().IntVar(&limitFlag, "limit", 50, "Max results (0 = all)")
 	rootCmd.PersistentFlags().BoolVarP(&verboseFlag, "verbose", "v", false, "Print request/response details to stderr")
 	rootCmd.PersistentFlags().BoolVarP(&quietFlag, "quiet", "q", false, "Suppress non-error output")
 	rootCmd.PersistentFlags().StringVar(&descriptionFormat, "description-format", "", "Convert description field: 'markdown' converts ADF to markdown")

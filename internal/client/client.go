@@ -49,7 +49,7 @@ func (c *Client) authHeader() string {
 
 func (c *Client) do(ctx context.Context, method, path string, body any, params url.Values) (json.RawMessage, error) {
 	u := c.server + "/" + strings.TrimLeft(path, "/")
-	if params != nil && len(params) > 0 {
+	if len(params) > 0 {
 		u += "?" + params.Encode()
 	}
 

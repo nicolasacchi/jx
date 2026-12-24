@@ -89,7 +89,7 @@ Examples:
 					Name           string                `json:"name"`
 					StatusCategory struct{ Name string } `json:"statusCategory"`
 				}
-				if json.Unmarshal(raw, &s) != nil {
+				if decodeLoose(raw, &s) != nil {
 					continue
 				}
 				rows = append(rows, map[string]any{

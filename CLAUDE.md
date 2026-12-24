@@ -12,6 +12,8 @@ Resolution order (first non-empty wins):
 2. `JIRA_EMAIL` / `JIRA_API_TOKEN` / `JIRA_SERVER` env vars
 3. `~/.config/jx/config.toml` — project from `--project` flag, then `default_project`
 
+A config file that is there but cannot be parsed, and a `--project` that is not in it, are errors even when the environment has credentials: going on would use another account. The error names the line and never quotes the file. `config add/remove/use` never write over a file they could not read, and write through a temporary file and rename, mode 0600 (`clicore/config`).
+
 ### Multi-project config
 
 ```toml
@@ -33,7 +35,7 @@ server = "https://example.atlassian.net"
 | `--project` | — | Named project from config |
 | `--json` | false | Force JSON output |
 | `--jq` | — | gjson path filter |
-| `--limit` | 50 | Max results |
+| `--limit` | 50 | Max results, over as many pages as needed. `0` = all. When the limit cuts a list, stderr says so. `comments list`, `labels list`, `worklogs list` and `bulk` take everything unless `--limit` is given |
 | `--verbose` | false | Print request/response to stderr |
 | `--quiet` | false | Suppress non-error output |
 
@@ -49,6 +51,7 @@ jx issues get PROJ-126
 jx issues get PROJ-126 --jq '{key:key,status:status,sprint:sprint,storyPoints:storyPoints}'
 jx issues create --project PROJ --type Story --summary "Title" --description-file desc.md
 jx issues create --project PROJ --type Sub-task --parent PROJ-127 --summary "Phase 1"
+jx issues create --project PROJ --summary "Title" --assignee "Ada Example"   # account ID, exact name or email, or me
 jx issues edit PROJ-126 --summary "New title" --description-file desc.md
 jx issues delete PROJ-126
 jx issues assign PROJ-126 --user ACCOUNT_ID
@@ -57,6 +60,8 @@ jx issues changelog PROJ-126 --limit 10
 ```
 
 **API**: `GET /rest/api/3/search/jql` (list), `GET /rest/api/3/issue/{key}` (get), `POST /rest/api/3/issue` (create), `PUT /rest/api/3/issue/{key}` (edit), `DELETE /rest/api/3/issue/{key}` (delete), `GET /rest/api/3/issue/{key}/changelog` (changelog)
+
+`issues create --assignee`: an account ID is used as it is; `me` is resolved with `/myself`; anything else is looked up with `GET /rest/api/3/user/assignable/search` and must be the exact display name or email of one user. Otherwise nothing is created and the error lists the candidates.
 
 **issues list flags:**
 
@@ -81,6 +86,8 @@ jx issues changelog PROJ-126 --limit 10
 
 key, id, self, summary, status, type, priority, assignee, reporter, parent, resolution, duedate, created, updated, labels, fixVersions, affectedVersions, components, links, subtasks, timeTracking, votes, watches, sprint, storyPoints, epicLink, flagged, description
 
+`sprint`, `storyPoints`, `epicLink` and `flagged` come from fixed custom field ids (10020, 10028, 10014, 10021), which differ between Jira sites. A field with another type than expected is left out; the issue is always listed. `jx fields list --custom` shows the ids of a site.
+
 ### comments
 
 ```bash
@@ -93,6 +100,8 @@ jx comments delete COMMENT_ID --issue PROJ-126
 ```
 
 **API**: `GET/POST /rest/api/3/issue/{key}/comment`, `PUT/DELETE .../comment/{id}`
+
+`list` reads every page. `body` is plain text, one line per block: lists keep `- ` or their number, table cells are separated by ` | `.
 
 ### search
 
@@ -127,7 +136,7 @@ Posts: italic intro paragraph + code block with the file content. ADF-native.
 jx overview --project PROJ
 ```
 
-Parallel fetch: issues updated in 24h (by status), blocked count, in-progress count.
+Parallel fetch: issues updated in 24h (by status), blocked count, in-progress count. The counts are exact (every page is read). When a part fails, the output has `issues_24h_error`, `blocked_error` or `in_progress_error` in its place and the exit code is not 0.
 
 ### sprints
 
@@ -141,7 +150,9 @@ jx sprints start SPRINT_ID
 jx sprints close SPRINT_ID
 ```
 
-**API**: `GET/POST /rest/agile/1.0/sprint`, `GET /rest/agile/1.0/board/{id}/sprint`
+**API**: `GET/POST /rest/agile/1.0/sprint`, `GET /rest/agile/1.0/board/{id}/sprint`, `GET /rest/software/1.0/sprint/{id}/issue` (issues)
+
+`start` and `close` use `POST /rest/agile/1.0/sprint/{id}`, the partial update. Never `PUT` there: it is a full update and sets to null every field that is not in the request. Jira starts only a future sprint with both dates, and closes only an active one.
 
 ### boards
 
@@ -231,7 +242,7 @@ jx attachments download-all PROJ-126 --output ./attachments/      # download eve
 jx links create PROJ-126 PROJ-125 --type "is blocked by"
 ```
 
-`attachments get` / `download-all` skip files that already exist on disk (idempotent re-runs) and use a separate 5-minute HTTP timeout for binary content (the standard 30 s API timeout would cut off large videos/archives).
+`attachments get` / `download-all` skip files that already exist on disk with the size of the attachment (idempotent re-runs). When the name is taken by another attachment, the file is saved as `<attachment id>-<filename>`. They use a separate 5-minute HTTP timeout for binary content (the standard 30 s API timeout would cut off large videos/archives).
 
 ### service-desk
 
@@ -246,7 +257,10 @@ jx sd create --project DESK --summary "App crashes on login" --description-file 
 ```bash
 jx bulk edit --jql "project = PROJ AND sprint = 42" --set-labels "v2.1"
 jx bulk move --jql "project = PROJ AND status = 'Code Review'" --status Done
+jx bulk edit --jql "project = PROJ AND sprint = 42" --set-labels "v2.1" --limit 5   # only the first 5
 ```
+
+Every match is read first, over all pages, then written. There is no confirmation: try the JQL with `jx search` before. A failed issue (also one without a transition to the status) does not stop the others; the exit code is then that of the last failure.
 
 ### audit, projects, users, fields, labels, open, config
 
@@ -323,7 +337,7 @@ q := jql.New().
 | Code | Meaning |
 |------|---------|
 | 0 | Success |
-| 1 | API/network error |
+| 1 | API/network error, wrong usage, incomplete `overview` |
 | 3 | Auth error (401/403) |
 | 4 | Not found (404) |
 
@@ -335,13 +349,15 @@ internal/
   client/client.go           HTTP client, Basic Auth, retries, dual API
   client/errors.go           APIError with ExitCode(), hints
   commands/root.go           Root command, global flags, getClient()
-  commands/*.go              One file per command group (33 files)
+  commands/*.go              One file per command group
+  commands/paging.go         Paging and the notes on cut lists: use fetchList / searchIssues for every list
   config/config.go           TOML config, multi-project, credential resolution
   output/output.go           JSON/table dispatcher, TTY detection
   output/table.go            go-pretty table rendering, column definitions
   output/filter.go           gjson --jq filter
   adf/adf.go                 Fluent ADF document builder
-  adf/markdown.go            Markdown → ADF converter
+  adf/markdown.go            Markdown → ADF converter, and back
+  adf/text.go                ADF → plain text
   adf/adf_test.go            Builder + converter tests
   jql/builder.go             Fluent JQL builder from flags
   jql/builder_test.go        JQL builder tests
@@ -361,4 +377,5 @@ internal/
 2. Follow the pattern in `issues.go` or `comments.go`
 3. Register parent command in `init()`: `rootCmd.AddCommand({resource}Cmd)`
 4. Add table columns in `internal/output/table.go`
-5. Test with `go build ./... && ./bin/jx {resource} list`
+5. Lists: `printIssues` / `searchIssues` (token pages) or `printList` / `fetchList` (offset pages); decode rows with `decodeLoose`, so an odd field never hides a row
+6. Test against the fake server in `run_test.go`, never a real Jira

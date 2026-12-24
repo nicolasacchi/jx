@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"strconv"
 
+	"github.com/nicolasacchi/jx/internal/client"
 	"github.com/spf13/cobra"
 )
 
@@ -56,12 +56,10 @@ var sprintsListCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		params := url.Values{"maxResults": {strconv.Itoa(limitFlag)}}
-		data, err := c.Get(context.Background(), fmt.Sprintf("rest/agile/1.0/board/%d/sprint", sprintBoard), params)
-		if err != nil {
-			return err
-		}
-		return printData("sprints.list", extractValues(data, "values"))
+		return printList(cmd.Context(), c, "sprints.list", "sprints", pagedList{
+			path: fmt.Sprintf("rest/agile/1.0/board/%d/sprint", sprintBoard),
+			key:  "values",
+		}, limitFlag)
 	},
 }
 
@@ -74,12 +72,11 @@ var sprintsActiveCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		params := url.Values{"state": {"active"}}
-		data, err := c.Get(context.Background(), fmt.Sprintf("rest/agile/1.0/board/%d/sprint", sprintBoard), params)
-		if err != nil {
-			return err
-		}
-		return printData("sprints.list", extractValues(data, "values"))
+		return printList(cmd.Context(), c, "sprints.list", "sprints", pagedList{
+			path:   fmt.Sprintf("rest/agile/1.0/board/%d/sprint", sprintBoard),
+			params: url.Values{"state": {"active"}},
+			key:    "values",
+		}, 0)
 	},
 }
 
@@ -109,34 +106,9 @@ var sprintsIssuesCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		params := url.Values{
-			"maxResults": {strconv.Itoa(limitFlag)},
-			"fields":     {defaultSearchFields},
-		}
-		data, err := c.Get(context.Background(), "rest/agile/1.0/sprint/"+args[0]+"/issue", params)
-		if err != nil {
-			return err
-		}
-		return printData("issues.list", flattenIssues(data))
+		// The older rest/agile/1.0/sprint/{id}/issue stops working on 30 January 2027.
+		return printIssues(cmd.Context(), c, "issues.list", "rest/software/1.0/sprint/"+args[0]+"/issue", url.Values{})
 	},
-}
-
-// extractValues extracts a named array from a wrapper object.
-func extractValues(data json.RawMessage, key string) json.RawMessage {
-	var wrapper map[string]json.RawMessage
-	if json.Unmarshal(data, &wrapper) == nil {
-		if vals, ok := wrapper[key]; ok {
-			if total, ok := wrapper["total"]; ok {
-				var n int
-				json.Unmarshal(total, &n)
-				if n > 0 {
-					fmt.Fprintf(os.Stderr, "%s: %d total\n", key, n)
-				}
-			}
-			return vals
-		}
-	}
-	return data
 }
 
 var sprintsCreateCmd = &cobra.Command{
@@ -173,17 +145,26 @@ Examples:
 	},
 }
 
+// setSprintState changes only the state. It uses POST, which Atlassian documents as
+// the partial update: the PUT on the same path is a full update, and sets to null
+// every field that is not in the request (name, goal, dates).
+func setSprintState(ctx context.Context, c *client.Client, id, state string) (json.RawMessage, error) {
+	return c.Post(ctx, "rest/agile/1.0/sprint/"+id, map[string]any{"state": state})
+}
+
 var sprintsStartCmd = &cobra.Command{
 	Use:   "start <sprint-id>",
 	Short: "Start (activate) a sprint",
-	Args:  cobra.ExactArgs(1),
+	Long: `Start a sprint. The name, goal and dates stay as they are.
+
+Jira accepts this only for a future sprint that has a start and an end date.`,
+	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient(cmd)
 		if err != nil {
 			return err
 		}
-		body := map[string]any{"state": "active"}
-		data, err := c.Put(context.Background(), "rest/agile/1.0/sprint/"+args[0], body)
+		data, err := setSprintState(cmd.Context(), c, args[0], "active")
 		if err != nil {
 			return err
 		}
@@ -197,14 +178,16 @@ var sprintsStartCmd = &cobra.Command{
 var sprintsCloseCmd = &cobra.Command{
 	Use:   "close <sprint-id>",
 	Short: "Close (complete) a sprint",
-	Args:  cobra.ExactArgs(1),
+	Long: `Close a sprint. The name, goal and dates stay as they are.
+
+Jira accepts this only for an active sprint.`,
+	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient(cmd)
 		if err != nil {
 			return err
 		}
-		body := map[string]any{"state": "closed"}
-		data, err := c.Put(context.Background(), "rest/agile/1.0/sprint/"+args[0], body)
+		data, err := setSprintState(cmd.Context(), c, args[0], "closed")
 		if err != nil {
 			return err
 		}

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"strings"
 
 	"github.com/nicolasacchi/jx/internal/adf"
 	"github.com/spf13/cobra"
@@ -40,7 +39,8 @@ var commentsCmd = &cobra.Command{
 var commentsListCmd = &cobra.Command{
 	Use:   "list <issue-key>",
 	Short: "List comments on an issue",
-	Long: `List all comments on a Jira issue.
+	Long: `List all comments on a Jira issue, oldest first, over as many pages as needed.
+With --limit N, only the first N; stderr then says how many there are.
 
 Examples:
   jx comments list PROJ-126
@@ -52,12 +52,21 @@ Examples:
 			return err
 		}
 
-		data, err := c.Get(context.Background(), "rest/api/3/issue/"+args[0]+"/comment", nil)
+		comments, err := fetchList(cmd.Context(), c, commentsOf(args[0]), allUnlessLimit(cmd))
 		if err != nil {
 			return err
 		}
+		comments.note("comments")
 
-		return printData("comments.list", flattenComments(data))
+		rows := []map[string]any{}
+		for _, raw := range comments.items {
+			rows = append(rows, flattenComment(raw, adf.PlainText))
+		}
+		out, err := json.Marshal(rows)
+		if err != nil {
+			return err
+		}
+		return printData("comments.list", out)
 	},
 }
 
@@ -208,69 +217,29 @@ func init() {
 	commentsDeleteCmd.MarkFlagRequired("issue")
 }
 
-// flattenComments converts the Jira comment response into a flat list.
-func flattenComments(data json.RawMessage) json.RawMessage {
-	var resp struct {
-		Comments []json.RawMessage `json:"comments"`
-		Total    int               `json:"total"`
-	}
-
-	if json.Unmarshal(data, &resp) == nil && resp.Comments != nil {
-		if resp.Total > 0 {
-			fmt.Fprintf(os.Stderr, "comments: %d total\n", resp.Total)
-		}
-		var flattened []map[string]any
-		for _, raw := range resp.Comments {
-			var comment struct {
-				ID     string `json:"id"`
-				Author struct {
-					DisplayName string `json:"displayName"`
-				} `json:"author"`
-				Created string          `json:"created"`
-				Updated string          `json:"updated"`
-				Body    json.RawMessage `json:"body"`
-			}
-			if json.Unmarshal(raw, &comment) != nil {
-				continue
-			}
-			flat := map[string]any{
-				"id":      comment.ID,
-				"author":  comment.Author.DisplayName,
-				"created": comment.Created,
-				"updated": comment.Updated,
-			}
-			// Extract plain text from ADF body for table display
-			flat["body"] = extractADFText(comment.Body)
-			flattened = append(flattened, flat)
-		}
-		if flattened == nil {
-			flattened = []map[string]any{}
-		}
-		out, _ := json.Marshal(flattened)
-		return out
-	}
-	return data
+// commentsOf is the list of the comments of an issue.
+func commentsOf(key string) pagedList {
+	return pagedList{path: "rest/api/3/issue/" + key + "/comment", key: "comments"}
 }
 
-// extractADFText extracts plain text from an ADF document for display.
-func extractADFText(data json.RawMessage) string {
-	var doc struct {
-		Content []struct {
-			Content []struct {
-				Text string `json:"text"`
-			} `json:"content"`
-		} `json:"content"`
+// flattenComment converts a Jira comment into a flat map. text turns the ADF body
+// into a string.
+func flattenComment(raw json.RawMessage, text func(json.RawMessage) string) map[string]any {
+	var comment struct {
+		ID     string `json:"id"`
+		Author struct {
+			DisplayName string `json:"displayName"`
+		} `json:"author"`
+		Created string          `json:"created"`
+		Updated string          `json:"updated"`
+		Body    json.RawMessage `json:"body"`
 	}
-	if json.Unmarshal(data, &doc) != nil {
-		return ""
+	_ = decodeLoose(raw, &comment)
+	return map[string]any{
+		"id":      comment.ID,
+		"author":  comment.Author.DisplayName,
+		"body":    text(comment.Body),
+		"created": comment.Created,
+		"updated": comment.Updated,
 	}
-	var parts []string
-	for _, block := range doc.Content {
-		for _, inline := range block.Content {
-			if inline.Text != "" {
-				parts = append(parts, inline.Text)
-			}
-		}
-	}
-	return strings.Join(parts, " ")
 }
