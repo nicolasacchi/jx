@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -258,6 +259,17 @@ func TestAttachmentsWithTheSameName(t *testing.T) {
 		}
 		wantFiles(t, dir, want)
 	})
+}
+
+// An attachment can already be called like the "<id>-<filename>" of another one,
+// for example a downloaded file that was attached again.
+func TestAttachmentNamesAreUnique(t *testing.T) {
+	got := attachmentFileNames([]attachmentMeta{
+		{id: "1", filename: "2-image.png"}, {id: "3", filename: "image.png"}, {id: "2", filename: "image.png"},
+	})
+	if want := []string{"2-image.png", "image.png", "2-2-image.png"}; !slices.Equal(got, want) {
+		t.Errorf("names = %q, want %q", got, want)
+	}
 }
 
 func TestAttachmentNamesStayInTheDirectory(t *testing.T) {

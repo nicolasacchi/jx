@@ -318,7 +318,8 @@ func attachmentFileNames(atts []attachmentMeta) []string {
 		if name == "/" {
 			name = a.id
 		}
-		if used[strings.ToLower(name)] {
+		// Again when another attachment is really called "<id>-<name>".
+		for used[strings.ToLower(name)] {
 			name = a.id + "-" + name
 		}
 		used[strings.ToLower(name)] = true
