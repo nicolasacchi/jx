@@ -73,6 +73,21 @@ func TestBulkRefusesAnIncompleteSearch(t *testing.T) {
 	}
 }
 
+func TestBulkRefusesANegativeLimit(t *testing.T) {
+	srv := newFakeServer(t, func(w http.ResponseWriter, r *http.Request) { serveIssues(w, r, 3, 100) })
+	for _, args := range [][]string{
+		{"bulk", "edit", "--jql", "x", "--set-labels", "y", "--limit", "-1"},
+		{"bulk", "move", "--jql", "x", "--status", "Done", "--limit", "-1"},
+	} {
+		if _, _, err := run(t, srv, args...); err == nil {
+			t.Errorf("%v: want an error, a negative limit must not mean every match", args)
+		}
+	}
+	if n := len(srv.sent("PUT")) + len(srv.sent("POST")); n != 0 {
+		t.Errorf("%d issues written", n)
+	}
+}
+
 func TestBulkFailuresAreAnError(t *testing.T) {
 	handler := func(w http.ResponseWriter, r *http.Request) {
 		switch {

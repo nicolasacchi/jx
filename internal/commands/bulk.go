@@ -15,6 +15,7 @@ var (
 	bulkJQL       string
 	bulkSetLabels string
 	bulkStatus    string
+	bulkLimit     int
 )
 
 func init() {
@@ -30,6 +31,11 @@ func init() {
 	bulkMoveCmd.Flags().StringVar(&bulkStatus, "status", "", "Target status (required)")
 	bulkMoveCmd.MarkFlagRequired("jql")
 	bulkMoveCmd.MarkFlagRequired("status")
+
+	// Their own --limit: the global one has a default of 50, which does not hold here.
+	for _, cmd := range []*cobra.Command{bulkEditCmd, bulkMoveCmd} {
+		cmd.Flags().IntVar(&bulkLimit, "limit", 0, "Change only the first N matches (0 = every match)")
+	}
 }
 
 var bulkCmd = &cobra.Command{
@@ -105,7 +111,10 @@ Examples:
 // --limit ones when that flag is given. They are all read before the first write:
 // the writes can change what the query matches, and so its pages.
 func bulkSelect(cmd *cobra.Command, c *client.Client) ([]string, error) {
-	keys, more, err := issueKeys(cmd.Context(), c, bulkJQL, allUnlessLimit(cmd))
+	if bulkLimit < 0 {
+		return nil, fmt.Errorf("--limit %d: want a number of issues, or 0 for every match", bulkLimit)
+	}
+	keys, more, err := issueKeys(cmd.Context(), c, bulkJQL, bulkLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +122,7 @@ func bulkSelect(cmd *cobra.Command, c *client.Client) ([]string, error) {
 		fmt.Fprintln(os.Stderr, "no issues match the query")
 	}
 	if more {
-		fmt.Fprintf(os.Stderr, "--limit %d: more issues match and are left as they are\n", limitFlag)
+		fmt.Fprintf(os.Stderr, "--limit %d: more issues match and are left as they are\n", bulkLimit)
 	}
 	return keys, nil
 }
